@@ -27,6 +27,7 @@ namespace infini
     int numInputs() const override { return 1; }
     int numOutputs() const override { return 1; }
     std::vector<int> getPermute() const { return transposePermute; }
+  void setPermute(const std::vector<int> &p) { transposePermute = p; }
 
   private:
     vector<int> transposePermute;

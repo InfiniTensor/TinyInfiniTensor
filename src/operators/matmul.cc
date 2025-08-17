@@ -1,4 +1,5 @@
 #include "operators/matmul.h"
+#include <cstddef>
 
 namespace infini
 {
@@ -27,7 +28,13 @@ namespace infini
         // TODO：返回经过 matmul 操作后的 shape
         // REF: https://github.com/onnx/onnx/blob/main/docs/Operators.md#gemm
         // =================================== 作业 ===================================
-        return std::nullopt;
+		Shape ret = inputs[0]->getDims();
+		for (size_t i = 0; i < inputs[1]->getRank() - 2; ++i) {
+			ret[i] = std::max(ret[i], inputs[1]->getDims()[i]);
+		}
+		ret[ret.size() - 2] = transA ? inputs[0]->getDims()[ret.size() - 1] : inputs[0]->getDims()[ret.size() - 2];
+		ret[ret.size() - 1] = transB ? inputs[1]->getDims()[ret.size() - 2] : inputs[1]->getDims()[ret.size() - 1];
+        return {{ret}};
     }
 
 } // namespace infini

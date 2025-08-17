@@ -25,19 +25,8 @@ namespace infini
         Tensor addTensor(Shape dim, DataType dtype = DataType::Float32);
         Tensor addTensor(const Tensor &tensor);
         TensorVec addTensor(const TensorVec &tensors);
-        void removeOperator(Operator op)
-        {
-            auto it = std::find(ops.begin(), ops.end(), op);
-            if (it != ops.end())
-                ops.erase(it);
-        }
-
-        void removeTensor(Tensor tensor)
-        {
-            auto it = std::find(tensors.begin(), tensors.end(), tensor);
-            if (it != tensors.end())
-                tensors.erase(it);
-        }
+    void removeOperator(Operator op);
+    void removeTensor(Tensor tensor);
 
         const TensorVec &getTensors() const { return tensors; }
         const OpVec &getOperators() const { return ops; }
@@ -111,6 +100,14 @@ namespace infini
          * @brief Add reverse connections and Op relationship in ctor.
          */
         void addOperatorAndConnect(const Operator &op);
+
+    // Optimization helpers (implemented in src/core/graph.cc)
+    bool fuseConsecutiveTransposes();
+    bool foldTransposeIntoMatmul();
+    bool deadCodeEliminate();
+    void replaceInputTensor(const Operator &op, const Tensor &oldT, const Tensor &newT);
+    void rewirePredToSucc(const Operator &pred, const Operator &succ);
+    bool hasSingleUse(const Tensor &t) const;
 
         /**
          * @brief If the nodes is sorted in topological order.
