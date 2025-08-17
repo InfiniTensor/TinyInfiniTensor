@@ -27,6 +27,9 @@ namespace infini {
     // TODO：可能需要设计一个数据结构来存储free block，以便于管理和合并
     // HINT: 可以使用一个 map 来存储 free block，key 为 block 的起始/结尾地址，value 为 block 的大小
     // =================================== 作业 ===================================
+	std::map<size_t, size_t> freeByAddr;        // addr -> size
+	std::multimap<size_t, size_t> freeBySize;   // size -> addr
+	std::unordered_map<size_t, size_t> live;    // addr -> size
 
   public:
     Allocator(Runtime runtime);
@@ -51,6 +54,17 @@ namespace infini {
 
     void info();
 
+	void insertFreeBlock(size_t addr, size_t size);
+
+	void eraseFreeBlockByAddr(std::map<size_t,size_t>::iterator itAddr);
+
+	void eraseFreeBlockBySize(std::multimap<size_t,size_t>::iterator itSize);
+
+	static inline bool checked_add(size_t a, size_t b, size_t &out) {
+		if (b > std::numeric_limits<size_t>::max() - a) return false;
+		out = a + b;
+		return true;
+	}
   private:
     // function: memory alignment, rouned up
     // return: size of the aligned memory block

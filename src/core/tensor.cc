@@ -24,8 +24,10 @@ namespace infini {
                      ", dtype " + dtype.toString() + ", " + runtime->toString() +
                      ", " + ss.str() + "\n";
         vector<UidBaseType> targetGuids;
-        for (const auto &op : targets)
-            targetGuids.emplace_back(op.lock()->getGuid());
+        for (const auto &wop : targets) {
+            if (auto op = wop.lock())
+                targetGuids.emplace_back(op->getGuid());
+        }
         if (auto o = source.lock())
             ret += ", source " + std::to_string(o->getGuid());
         else

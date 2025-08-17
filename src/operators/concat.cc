@@ -18,6 +18,16 @@ optional<vector<Shape>> ConcatObj::inferShape(const TensorVec &inputs) {
     // REF: https://onnx.ai/onnx/operators/onnx__Concat.html#concat-13
     // =================================== 作业 ===================================
 
+	int concat_dim = 0;
+	for (size_t i = 0; i < rank; i++) {
+		if(inputs[0]->getDims()[i] != inputs[1]->getDims()[i]) {
+			for (size_t j = 0; j < inputs.size(); j++) {
+				concat_dim += inputs[j]->getDims()[i];
+			}
+			dims[i] = concat_dim; 
+			break;
+		}
+	}
     return {{dims}};
 }
 

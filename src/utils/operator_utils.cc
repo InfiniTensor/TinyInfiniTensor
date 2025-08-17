@@ -9,8 +9,16 @@ Shape infer_broadcast(const Shape &A, const Shape &B) {
     // TODO：对 A 和 B 进行双向广播，返回广播后的形状。
     // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
     // =================================== 作业 ===================================
-    
-    return {};
+    Shape result = A.size() > B.size() ? A : B;
+    auto result_begin = result.rbegin(), result_end = result.rend();
+    auto A_begin = A.rbegin(), A_end = A.rend();
+    auto B_begin = B.rbegin(), B_end = B.rend();
+    for (; A_begin != A_end && B_begin != B_end && result_begin != result_end;
+		 ++A_begin, ++B_begin, ++result_begin) {
+		*result_begin = std::max(*A_begin, *B_begin);
+	}
+
+	return {result};
 }
 
 int get_real_axis(const int &axis, const int &rank) {

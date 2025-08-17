@@ -7,9 +7,10 @@ namespace infini
         : OperatorObj(OpType::Transpose, {input}, {output})
     {
         auto rank = input->getRank();
+        transposePermute.resize(rank);
         if (permute.empty())
         {
-            for (size_t i = 0; i < rank; ++i)
+            for (int i = 0; i < (int)rank; ++i)
             {
                 transposePermute[i] = i;
             }
@@ -24,17 +25,19 @@ namespace infini
 
     optional<vector<Shape>> TransposeObj::inferShape(const TensorVec &inputs)
     {
-        const auto A = inputs[0];
-        auto input_dim = A->getDims();
-        auto output_dim = input_dim;
-        int rank = A->getRank();
-
         // =================================== 作业 ===================================
         // TODO：修改 output_dim，返回正确的 transpose 后的 shape
         // REF: https://onnx.ai/onnx/operators/onnx__Transpose.html#transpose-21
         // =================================== 作业 ===================================
-
-        return std::nullopt;
+    int rank = static_cast<int>(inputs[0]->getRank());
+		auto input_dim = inputs[0]->getDims();
+		auto output_dim = input_dim;
+		for (int i = 0; i < rank; ++i)
+		{
+			output_dim[i] = input_dim[transposePermute[i]];
+		}
+		return {{output_dim}};
+ 
     }
 
     std::string TransposeObj::toString() const
