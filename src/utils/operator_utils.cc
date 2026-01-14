@@ -8,9 +8,47 @@ Shape infer_broadcast(const Shape &A, const Shape &B) {
     // =================================== 作业 ===================================
     // TODO：对 A 和 B 进行双向广播，返回广播后的形状。
     // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
+    
+    // Broadcasting rules:
+    // 1. If two shapes have different ranks, prepend 1s to the shorter one
+    // 2. For each dimension, the output dimension is max(dim_A, dim_B)
+    // 3. Dimensions are compatible if they are equal or one of them is 1
+    
+    size_t rankA = A.size();
+    size_t rankB = B.size();
+    size_t maxRank = std::max(rankA, rankB);
+    
+    Shape result(maxRank);
+    
+    // Iterate from the trailing dimensions
+    for (size_t i = 0; i < maxRank; ++i) {
+        int dimA = 1, dimB = 1;
+        
+        // Get dimension from A (if exists)
+        if (i < rankA) {
+            dimA = A[rankA - 1 - i];
+        }
+        
+        // Get dimension from B (if exists)
+        if (i < rankB) {
+            dimB = B[rankB - 1 - i];
+        }
+        
+        // Check compatibility and compute output dimension
+        if (dimA == dimB) {
+            result[maxRank - 1 - i] = dimA;
+        } else if (dimA == 1) {
+            result[maxRank - 1 - i] = dimB;
+        } else if (dimB == 1) {
+            result[maxRank - 1 - i] = dimA;
+        } else {
+            // Incompatible dimensions
+            IT_ASSERT(false, "Incompatible broadcast dimensions");
+        }
+    }
     // =================================== 作业 ===================================
     
-    return {};
+    return result;
 }
 
 int get_real_axis(const int &axis, const int &rank) {

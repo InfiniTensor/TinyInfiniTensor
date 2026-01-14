@@ -16,7 +16,30 @@ optional<vector<Shape>> ConcatObj::inferShape(const TensorVec &inputs) {
     // =================================== 作业 ===================================
     // TODO：修改 dims，返回正确的 concat 后的 shape
     // REF: https://onnx.ai/onnx/operators/onnx__Concat.html#concat-13
-    // =================================== 作业 ===================================
+    
+    // All inputs should have the same shape except for the dimension being concatenated
+    // Sum up the sizes along the concatenation dimension
+    int concatDimSize = 0;
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        auto inputDims = inputs[i]->getDims();
+        
+        // Verify that all other dimensions match
+        if (inputDims.size() != dims.size()) {
+            return std::nullopt;
+        }
+        
+        for (size_t j = 0; j < dims.size(); ++j) {
+            if ((int)j != dim && inputDims[j] != dims[j]) {
+                return std::nullopt;
+            }
+        }
+        
+        // Accumulate the size of the concatenation dimension
+        concatDimSize += inputDims[dim];
+    }
+    
+    // Update the output shape
+    dims[dim] = concatDimSize;
 
     return {{dims}};
 }

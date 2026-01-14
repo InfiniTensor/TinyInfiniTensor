@@ -26,6 +26,11 @@ namespace infini {
     // =================================== 作业 ===================================
     // TODO：可能需要设计一个数据结构来存储free block，以便于管理和合并
     // HINT: 可以使用一个 map 来存储 free block，key 为 block 的起始/结尾地址，value 为 block 的大小
+    // Free block management: 
+    // - freeBlocksByAddr: map from start address to size, for allocation search
+    // - freeBlocksByEnd: map from end address to size, for merging adjacent blocks
+    std::map<size_t, size_t> freeBlocksByAddr;  // key: start address, value: size
+    std::map<size_t, size_t> freeBlocksByEnd;   // key: end address, value: size
     // =================================== 作业 ===================================
 
   public:
