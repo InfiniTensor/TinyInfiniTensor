@@ -147,12 +147,56 @@ namespace infini
     {
         // topological sorting first
         IT_ASSERT(topo_sort() == true);
-
         // =================================== 作业 ===================================
         // TODO：利用 allocator 给计算图分配内存
         // HINT: 获取分配好的内存指针后，可以调用 tensor 的 setDataBlob 函数给 tensor 绑定内存
         // =================================== 作业 ===================================
-
+        std::unordered_map<int, size_t> ref_counts;//记录引用数量，如果引用归0了就直接free
+        for(auto &tensor: this->tensors){
+            ref_counts[tensor->getFuid()] = tensor->getTargets().size();
+        }
+        //对需要最终输出的output进行人为+1让它可以被永久保存下来
+        for (auto &tensor : this->getOutputs()) {
+            ref_counts[tensor->getFuid()]++; // 人为加1，保证不被回收
+       }
+        std::unordered_map<int, size_t> offsets;
+        //现在开始遍历Ops模拟内存分配情况：
+        for(auto &op:this->ops){
+            //这里我们检查输出，因为要为每个输出分配空间
+            for(auto& tensor:op->getOutputs()){
+                size_t size = tensor->getBytes();//拿到大小
+                size_t offset = allocator.alloc(size);//申请内存
+                offsets[tensor->getFuid()] = offset;//把分配的空间偏移保存下来
+            }
+            //检查输入看看能不能把输入释放了
+            for (auto &tensor : op->getInputs()){
+                int fuid = tensor->getFuid();
+                ref_counts[fuid]--;
+                if(ref_counts[fuid]==0){
+                    //首先我们要理解的是，我们这里的分配只是为中间结果分配，
+                    // 外部输入的向量是不包含在这里的，所以我们要检查这个是不是外部的输入。
+                    if (offsets.find(fuid) != offsets.end()) {
+                        //free掉
+                        allocator.free(offsets[fuid], tensor->getBytes());
+                    }
+                }
+            }
+        }
+        //现在我们为每个fuid对应的tensor找到了合适的offset。
+        void *basePtr = allocator.getPtr();
+        //开始分配Blob
+        for(auto&tensor:this->tensors){
+            int fuid = tensor->getFuid();
+            //首先我们要检查这个是不是外部的输入，或者说万一是计算图多余的
+            if(offsets.find(fuid)!=offsets.end()){
+                size_t offset = offsets[fuid];
+                //void*不能进行算数运算，所以先转成char*
+                void *ptr = static_cast<char *>(basePtr) + offset;
+                //首先我们要创建一个blob：BlobObj(Runtime runtime, void *ptr)
+                auto blob = make_ref<BlobObj>(this->runtime, ptr);
+                tensor->setDataBlob(blob);
+            }
+        }
         allocator.info();
     }
 

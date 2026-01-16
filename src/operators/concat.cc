@@ -17,6 +17,15 @@ optional<vector<Shape>> ConcatObj::inferShape(const TensorVec &inputs) {
     // TODO：修改 dims，返回正确的 concat 后的 shape
     // REF: https://onnx.ai/onnx/operators/onnx__Concat.html#concat-13
     // =================================== 作业 ===================================
+    //沿着dim这一维进行拼接，除了dim其他的不变
+    int p_dim = this->dim;
+    if (p_dim < 0) {
+        p_dim += rank;
+    }
+
+    for (size_t i = 1; i < inputs.size(); ++i) {
+        dims[p_dim] += inputs[i]->getDims()[p_dim];
+    }
 
     return {{dims}};
 }

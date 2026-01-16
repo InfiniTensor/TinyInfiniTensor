@@ -9,8 +9,28 @@ Shape infer_broadcast(const Shape &A, const Shape &B) {
     // TODO：对 A 和 B 进行双向广播，返回广播后的形状。
     // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
     // =================================== 作业 ===================================
-    
-    return {};
+    //右对齐、取最大
+    int rankA = A.size();
+    int rankB = B.size();
+    int max_rank = std::max(rankA, rankB);
+    Shape res_shape(max_rank);
+
+    for (int k = max_rank - 1, i = rankA - 1, j = rankB - 1; k >= 0; i--, j--, k--) {
+        int dimA = (i >= 0) ? A[i] : 1;
+        int dimB = (j >= 0) ? B[j] : 1;
+
+        if (dimA == dimB) {
+            res_shape[k] = dimA;
+        } else if (dimA == 1) {
+            res_shape[k] = dimB;
+        } else if (dimB == 1) {
+            res_shape[k] = dimA;
+        } else {
+            // 形状不匹配
+            IT_ASSERT(false, "Broadcast shape mismatch");
+        }
+    }
+    return res_shape;
 }
 
 int get_real_axis(const int &axis, const int &rank) {

@@ -34,7 +34,20 @@ namespace infini
         // REF: https://onnx.ai/onnx/operators/onnx__Transpose.html#transpose-21
         // =================================== 作业 ===================================
 
-        return std::nullopt;
+        auto &perm = this->transposePermute;
+
+        if (perm.empty()) {//为空则不用转置
+            for (int i = 0; i < rank; ++i) {
+                output_dim[i] = input_dim[rank - 1 - i];
+            }
+        } else {
+            for (int i = 0; i < rank; ++i) {
+                output_dim[i] = input_dim[perm[i]];
+            }
+        }
+
+        // 4. 返回结果
+        return vector<Shape>{output_dim};
     }
 
     std::string TransposeObj::toString() const
