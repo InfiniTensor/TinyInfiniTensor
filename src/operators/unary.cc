@@ -39,7 +39,12 @@ namespace infini
         // TODO：返回经过 clip 操作后的 shape
         // REF: https://onnx.ai/onnx/operators/onnx__Clip.html#clip-13
         // =================================== 作业 ===================================
-        return std::nullopt;
+        //clip形状不变
+        const auto &input_tensor = inputs[0];
+
+        auto input_dim = input_tensor->getDims();
+
+        return vector<Shape>{input_dim};
     }
 
     std::string ClipObj::toString() const
@@ -66,7 +71,7 @@ namespace infini
         // REF_FILE: src/core/operator.cc
         // REF: https://onnx.ai/onnx/operators/onnx__Cast.html#cast-21
         // =================================== 作业 ===================================
-        return {};
+        return vector<DataType>{this->getOutputDataType()};
     }
 
     optional<vector<Shape>> CastObj::inferShape(const TensorVec &inputs)
@@ -75,7 +80,10 @@ namespace infini
         // TODO：返回经过 cast 操作后的 shape
         // REF: https://onnx.ai/onnx/operators/onnx__Cast.html#cast-21
         // =================================== 作业 ===================================
-        return std::nullopt;
+        //cast也不改变形状
+        const auto &input_tensor = inputs[0];
+        auto input_dim = input_tensor->getDims();
+        return vector<Shape>{input_dim};
     }
 
     std::string CastObj::toString() const

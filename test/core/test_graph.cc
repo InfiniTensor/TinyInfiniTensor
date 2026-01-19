@@ -28,13 +28,29 @@ namespace infini
         // 优化后
         g->print();
         EXPECT_EQ(g->getOperators().size(), 1);
+        //printf("passed 1");
         EXPECT_EQ(g->getTensors().size(), 3);
+        //printf("passed 2");
         EXPECT_EQ(g->getOperators()[0]->getOpType().underlying(), 7);
+        //printf("passed 3");
+
         auto op = as<MatmulObj>(g->getOperators()[0]);
+        //printf("passed 4");
+        
         EXPECT_EQ(op->getInputs(0)->getGuid(), 2);
+        //printf("passed 5");
+
         EXPECT_EQ(op->getInputs(1)->getGuid(), 3);
+        //printf("passed 6");
+
         EXPECT_EQ(op->getOutputs()[0], o);
+        //printf("passed 7");
+
         EXPECT_EQ(op->getTransA(), false);
+        //printf("passed 8");
+
         EXPECT_EQ(op->getTransB(), true);
+        //printf("passed 9");
+
     }
 }
