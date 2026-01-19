@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <numeric>
 #include <queue>
+#include "operators/transpose.h" 
+#include "operators/matmul.h"
 
 namespace infini
 {
@@ -42,7 +44,7 @@ namespace infini
         oss << "Graph Tensors:\n";
         for (const auto &tensor : tensors)
             oss << tensor << "\n";
-
+        printf("完成tensor访问\n");
         oss << "Graph operators:\n";
         for (const auto &op : ops)
         {
@@ -56,6 +58,8 @@ namespace infini
             oss << ", succ " << vecToString(succs);
             oss << ", " << op << "\n";
         }
+        printf("完成op访问\n");
+        
         return oss.str();
     }
 
@@ -106,6 +110,105 @@ namespace infini
         // 1. 去除冗余的算子（例如，两个相邻的算子都是 transpose 算子，且做的是相反的操作，可以将其全部删除）
         // 2. 合并算子（例如，矩阵乘算子中含有属性transA、transB，如果其输入存在transpose，且对最后两个维度做交换，就可以将transpose融入到矩阵乘算子的属性中去）
         // =================================== 作业 ===================================
+        bool changed = true;
+        while(changed){
+            changed = false;
+            auto ops = this->ops;
+            for(auto op:ops){
+                //case1::检查如果是两个连续的转置
+                
+                if(op->getOpType()==OpType::Transpose){
+                    auto trans1 = as<TransposeObj>(op);
+                    auto tensorA = trans1->getInputs()[0];//输入，不可丢弃
+                    auto tensorB = trans1->getOutput();//中间变量，可丢弃
+                    auto prevop = tensorA->getSource();//A的前置op
+                    //如果只有一个去向
+                    if (tensorB->getTargets().size() == 1){
+                        auto nextOp = tensorB->getTargets()[0];
+                        if (nextOp->getOpType() == OpType::Transpose){//如果这个刚好是transpose
+                            auto trans2 = as<TransposeObj>(nextOp);
+                            auto tensorC = trans2->getOutput();//最终输出，可丢弃
+                            if (trans1->getPermute() == trans2->getPermute()){
+                                auto targets = tensorC->getTargets();
+                                //把C流向的算子们的张量来源设置为A，算子来源设置为prevop；
+                                for (auto target : targets) {
+                                    target->removePredecessors(trans2);
+                                    if (prevop) {
+                                        prevop->addSuccessors(target);
+                                        target->addPredecessors(prevop); // 只有当 A 有生产者时，才连接
+                                    }
+                                    target->replaceInput(tensorC, tensorA);
+                                    tensorA->addTarget(target);
+                                }
+                                if (prevop) {
+                                    prevop->removeSuccessors(trans1);
+                                }
+                                tensorA->removeTarget(trans1);
+                                this->removeOperator(trans1);
+                                this->removeOperator(trans2);
+                                this->removeTensor(tensorB);
+                                this->removeTensor(tensorC);
+                                //printf("优化1,成功移除\n");
+                                changed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (op->getOpType() == OpType::MatMul){
+                    auto matmul = as<MatmulObj>(op);
+                    auto inputs = matmul->getInputs();
+                    for (size_t i = 0; i < 2; ++i){
+                        auto tensorB = inputs[i];
+                        auto prevOp = tensorB->getSource();
+                        if (prevOp && prevOp->getOpType() == OpType::Transpose){
+                            auto trans = as<TransposeObj>(prevOp);
+                            auto tensorA = trans->getInputs()[0];
+                            auto perm = trans->getPermute();
+
+                            int rank = perm.size();
+                            bool isSwapLastTwo = true;
+                            if (rank < 2) isSwapLastTwo = false;
+                            else {
+                                if (perm[rank-1] != rank-2 || perm[rank-2] != rank-1) isSwapLastTwo = false;
+                                for (int k = 0; k < rank - 2; ++k) {
+                                    if (perm[k] != k) { isSwapLastTwo = false; break; }
+                                }
+                            }
+                            if(isSwapLastTwo){
+                                if (i == 0) matmul->setTransA(!matmul->getTransA());
+                                else        matmul->setTransB(!matmul->getTransB());
+
+                                matmul->replaceInput(tensorB, tensorA);
+                                auto sourceA = tensorA->getSource();
+                                if(sourceA){
+                                    sourceA->addSuccessors(matmul);
+                                    matmul->addPredecessors(sourceA);
+                                    
+                                }
+                                matmul->removePredecessors(trans);
+                                trans->removeSuccessors(matmul);
+                                tensorA->addTarget(matmul);
+                                tensorB->removeTarget(matmul);
+                                if(tensorB->getTargets().empty()){
+                                    if(sourceA){
+                                        trans->removePredecessors(sourceA);
+                                        sourceA->removeSuccessors(trans);
+                                    }
+                                    tensorA->removeTarget(trans);
+                                    this->removeOperator(trans);
+                                    this->removeTensor(tensorB);
+                                }
+                                //printf("优化2，成功\n");
+                                changed = true;
+                            }
+                        }
+                    }
+                    if(changed) break;
+                }
+            }
+        }
+        //printf("结束循环\n");
     }
 
     Tensor GraphObj::getTensor(int fuid) const
@@ -160,6 +263,14 @@ namespace infini
             ref_counts[tensor->getFuid()]++; // 人为加1，保证不被回收
        }
         std::unordered_map<int, size_t> offsets;
+        for (auto &tensor : this->tensors) {
+            if (!tensor->getSource()) { // 如果没有来源算子，说明它是图的输入
+                size_t size = tensor->getBytes();
+                size_t offset = allocator.alloc(size);
+                offsets[tensor->getFuid()] = offset;
+            }
+        }
+
         //现在开始遍历Ops模拟内存分配情况：
         for(auto &op:this->ops){
             //这里我们检查输出，因为要为每个输出分配空间

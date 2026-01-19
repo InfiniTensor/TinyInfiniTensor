@@ -13,7 +13,8 @@ namespace infini
     protected:
         Runtime runtime;
         TensorVec tensors;
-        OpVec ops;
+        OpVec ops; //using OpVec = vector<Operator>;
+        //vector<Operator> ops;
         Allocator allocator;
 
     public:
