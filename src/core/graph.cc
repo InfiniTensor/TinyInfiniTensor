@@ -252,7 +252,7 @@ void GraphObj::optimize()
                                 realInput->addTarget(matmul);
                                 input->removeTarget(matmul);
                                 
-                                // 更新算子关系
+                                // 更新算子 关系
                                 matmul->removePredecessors(trans);
                                 trans->removeSuccessors(matmul);
                                 
