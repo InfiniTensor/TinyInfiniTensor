@@ -3,9 +3,8 @@
 
 namespace infini {
 ConcatObj::ConcatObj(GraphObj *graph, TensorVec inputs, Tensor output, int _dim)
-    : OperatorObj(OpType::Concat, inputs, {output}) {
-    int rank = inputs[0]->getRank();
-    dim = get_real_axis(_dim, rank);
+    : OperatorObj(OpType::Concat, inputs, {output}),
+      dim(get_real_axis(_dim, inputs[0]->getRank())) {  // 在初始化列表中设置 dim
     IT_ASSERT(checkValid(graph));
 }
 
@@ -17,6 +16,12 @@ optional<vector<Shape>> ConcatObj::inferShape(const TensorVec &inputs) {
     // TODO：修改 dims，返回正确的 concat 后的 shape
     // REF: https://onnx.ai/onnx/operators/onnx__Concat.html#concat-13
     // =================================== 作业 ===================================
+    
+    // 在concat的维度上累加所有输入的大小
+    dims[dim] = 0;
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        dims[dim] += inputs[i]->getDims()[dim];
+    }
 
     return {{dims}};
 }

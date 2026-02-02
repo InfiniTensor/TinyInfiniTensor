@@ -4,13 +4,37 @@
 namespace infini {
 
 Shape infer_broadcast(const Shape &A, const Shape &B) {
-
     // =================================== 作业 ===================================
     // TODO：对 A 和 B 进行双向广播，返回广播后的形状。
     // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
     // =================================== 作业 ===================================
     
-    return {};
+    // 获取两个形状的维度数
+    size_t rankA = A.size();
+    size_t rankB = B.size();
+    
+    // 计算最大维度数
+    size_t maxRank = std::max(rankA, rankB);
+    
+    // 准备结果形状
+    Shape result(maxRank);
+    
+    // 从最右边的维度开始比较
+    for (int i = 1; i <= (int)maxRank; ++i) {
+        int dimA = (i <= (int)rankA) ? A[rankA - i] : 1;
+        int dimB = (i <= (int)rankB) ? B[rankB - i] : 1;
+        
+        // 检查维度是否兼容
+        if (dimA != dimB && dimA != 1 && dimB != 1) {
+            // 不兼容的维度
+            IT_ASSERT(false, "Incompatible dimensions for broadcasting");
+        }
+        
+        // 选择广播后的维度（取较大的维度，除非其中一个为1）
+        result[maxRank - i] = std::max(dimA, dimB);
+    }
+    
+    return result;
 }
 
 int get_real_axis(const int &axis, const int &rank) {
