@@ -33,8 +33,13 @@ namespace infini
         // TODO：修改 output_dim，返回正确的 transpose 后的 shape
         // REF: https://onnx.ai/onnx/operators/onnx__Transpose.html#transpose-21
         // =================================== 作业 ===================================
+        for (int i = 0; i < rank; i++){
+           output_dim[i] = input_dim[transposePermute[i]];
+        }
+        std::vector<Shape> res {output_dim};
+        return res;
 
-        return std::nullopt;
+        //return std::nullopt;
     }
 
     std::string TransposeObj::toString() const
