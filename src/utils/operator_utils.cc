@@ -4,13 +4,22 @@
 namespace infini {
 
 Shape infer_broadcast(const Shape &A, const Shape &B) {
+    const size_t rank = std::max(A.size(), B.size());
+    Shape result(rank, 1);
 
-    // =================================== 作业 ===================================
-    // TODO：对 A 和 B 进行双向广播，返回广播后的形状。
-    // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
-    // =================================== 作业 ===================================
-    
-    return {};
+    for (size_t offset = 0; offset < rank; ++offset) {
+        const int a = offset < A.size() ? A[A.size() - 1 - offset] : 1;
+        const int b = offset < B.size() ? B[B.size() - 1 - offset] : 1;
+        IT_ASSERT(a == b || a == 1 || b == 1,
+                  "Shapes are not broadcast-compatible");
+
+        if (a == 1)
+            result[rank - 1 - offset] = b;
+        else
+            result[rank - 1 - offset] = a;
+    }
+
+    return result;
 }
 
 int get_real_axis(const int &axis, const int &rank) {

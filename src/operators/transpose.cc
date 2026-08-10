@@ -9,15 +9,24 @@ namespace infini
         auto rank = input->getRank();
         if (permute.empty())
         {
+            transposePermute.resize(rank);
             for (size_t i = 0; i < rank; ++i)
             {
-                transposePermute[i] = i;
+                transposePermute[i] = static_cast<int>(rank - 1 - i);
             }
         }
         else
         {
             IT_ASSERT(rank == permute.size());
             transposePermute = std::move(permute);
+        }
+
+        vector<bool> seen(rank, false);
+        for (int axis : transposePermute)
+        {
+            IT_ASSERT(axis >= 0 && static_cast<size_t>(axis) < rank);
+            IT_ASSERT(!seen[axis], "Transpose permutation contains duplicates");
+            seen[axis] = true;
         }
         IT_ASSERT(checkValid(graph));
     }
@@ -29,12 +38,10 @@ namespace infini
         auto output_dim = input_dim;
         int rank = A->getRank();
 
-        // =================================== 作业 ===================================
-        // TODO：修改 output_dim，返回正确的 transpose 后的 shape
-        // REF: https://onnx.ai/onnx/operators/onnx__Transpose.html#transpose-21
-        // =================================== 作业 ===================================
+        for (int i = 0; i < rank; ++i)
+            output_dim[i] = input_dim[transposePermute[i]];
 
-        return std::nullopt;
+        return {{output_dim}};
     }
 
     std::string TransposeObj::toString() const
