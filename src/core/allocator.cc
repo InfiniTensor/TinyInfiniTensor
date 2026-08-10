@@ -1,4 +1,5 @@
 #include "core/allocator.h"
+#include <algorithm>
 #include <utility>
 
 namespace infini
@@ -8,6 +9,7 @@ namespace infini
         used = 0;
         peak = 0;
         ptr = nullptr;
+        cursor = 0;
 
         // 'alignment' defaults to sizeof(uint64_t), because it is the length of
         // the longest data type currently supported by the DataType field of
@@ -29,11 +31,28 @@ namespace infini
         // pad the size to the multiple of alignment
         size = this->getAlignedSize(size);
 
-        // =================================== 作业 ===================================
-        // TODO: 设计一个算法来分配内存，返回起始地址偏移量
-        // =================================== 作业 ===================================
+        if (size == 0)
+            return cursor;
 
-        return 0;
+        for (auto it = freeBlocks.begin(); it != freeBlocks.end(); ++it)
+        {
+            if (it->second < size)
+                continue;
+
+            const size_t addr = it->first;
+            const size_t remaining = it->second - size;
+            freeBlocks.erase(it);
+            if (remaining > 0)
+                freeBlocks.emplace(addr + size, remaining);
+            used += size;
+            return addr;
+        }
+
+        const size_t addr = cursor;
+        cursor += size;
+        peak = std::max(peak, cursor);
+        used += size;
+        return addr;
     }
 
     void Allocator::free(size_t addr, size_t size)
@@ -41,9 +60,43 @@ namespace infini
         IT_ASSERT(this->ptr == nullptr);
         size = getAlignedSize(size);
 
-        // =================================== 作业 ===================================
-        // TODO: 设计一个算法来回收内存
-        // =================================== 作业 ===================================
+        if (size == 0)
+            return;
+        IT_ASSERT(addr % alignment == 0);
+        IT_ASSERT(addr + size <= cursor);
+        IT_ASSERT(size <= used);
+
+        size_t blockStart = addr;
+        size_t blockSize = size;
+        auto next = freeBlocks.lower_bound(addr);
+        if (next != freeBlocks.end())
+            IT_ASSERT(addr + size <= next->first, "Free block overlaps");
+
+        if (next != freeBlocks.begin())
+        {
+            auto prev = std::prev(next);
+            IT_ASSERT(prev->first + prev->second <= addr,
+                      "Free block overlaps");
+            if (prev->first + prev->second == addr)
+            {
+                blockStart = prev->first;
+                blockSize += prev->second;
+                freeBlocks.erase(prev);
+            }
+        }
+
+        next = freeBlocks.lower_bound(blockStart);
+        if (next != freeBlocks.end() && blockStart + blockSize == next->first)
+        {
+            blockSize += next->second;
+            freeBlocks.erase(next);
+        }
+
+        used -= size;
+        if (blockStart + blockSize == cursor)
+            cursor = blockStart;
+        else
+            freeBlocks.emplace(blockStart, blockSize);
     }
 
     void *Allocator::getPtr()
@@ -58,6 +111,8 @@ namespace infini
 
     size_t Allocator::getAlignedSize(size_t size)
     {
+        if (size == 0)
+            return 0;
         return ((size - 1) / this->alignment + 1) * this->alignment;
     }
 
