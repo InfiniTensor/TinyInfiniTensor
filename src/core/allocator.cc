@@ -26,24 +26,91 @@ namespace infini
     size_t Allocator::alloc(size_t size)
     {
         IT_ASSERT(this->ptr == nullptr);
+        IT_ASSERT(size > 0);
         // pad the size to the multiple of alignment
         size = this->getAlignedSize(size);
 
-        // =================================== 作业 ===================================
-        // TODO: 设计一个算法来分配内存，返回起始地址偏移量
-        // =================================== 作业 ===================================
+        size_t addr = 0;
+        auto fit = freeBlocks.end();
+        for (auto it = freeBlocks.begin(); it != freeBlocks.end(); ++it)
+        {
+            if (it->second >= size)
+            {
+                fit = it;
+                break;
+            }
+        }
 
-        return 0;
+        if (fit != freeBlocks.end())
+        {
+            addr = fit->first;
+            const size_t blockSize = fit->second;
+            freeBlocks.erase(fit);
+            if (blockSize > size)
+                freeBlocks.emplace(addr + size, blockSize - size);
+        }
+        else if (!freeBlocks.empty())
+        {
+            auto tail = std::prev(freeBlocks.end());
+            if (tail->first + tail->second == peak)
+            {
+                addr = tail->first;
+                const size_t available = tail->second;
+                freeBlocks.erase(tail);
+                peak += size - available;
+            }
+            else
+            {
+                addr = peak;
+                peak += size;
+            }
+        }
+        else
+        {
+            addr = peak;
+            peak += size;
+        }
+
+        used += size;
+        return addr;
     }
 
     void Allocator::free(size_t addr, size_t size)
     {
         IT_ASSERT(this->ptr == nullptr);
+        IT_ASSERT(size > 0);
         size = getAlignedSize(size);
+        const size_t releasedSize = size;
+        IT_ASSERT(addr % alignment == 0);
+        IT_ASSERT(addr <= peak && size <= peak - addr);
+        IT_ASSERT(used >= size);
 
-        // =================================== 作业 ===================================
-        // TODO: 设计一个算法来回收内存
-        // =================================== 作业 ===================================
+        auto next = freeBlocks.lower_bound(addr);
+        if (next != freeBlocks.end())
+            IT_ASSERT(addr + size <= next->first,
+                      "Freed block overlaps an existing free block");
+
+        if (next != freeBlocks.begin())
+        {
+            auto previous = std::prev(next);
+            IT_ASSERT(previous->first + previous->second <= addr,
+                      "Freed block overlaps an existing free block");
+            if (previous->first + previous->second == addr)
+            {
+                addr = previous->first;
+                size += previous->second;
+                freeBlocks.erase(previous);
+            }
+        }
+
+        next = freeBlocks.lower_bound(addr);
+        if (next != freeBlocks.end() && addr + size == next->first)
+        {
+            size += next->second;
+            freeBlocks.erase(next);
+        }
+        freeBlocks.emplace(addr, size);
+        used -= releasedSize;
     }
 
     void *Allocator::getPtr()
