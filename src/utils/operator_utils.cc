@@ -1,6 +1,8 @@
 #include "utils/operator_utils.h"
 #include "core/runtime.h"
 
+#include <algorithm>
+
 namespace infini {
 
 Shape infer_broadcast(const Shape &A, const Shape &B) {
@@ -9,8 +11,27 @@ Shape infer_broadcast(const Shape &A, const Shape &B) {
     // TODO：对 A 和 B 进行双向广播，返回广播后的形状。
     // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
     // =================================== 作业 ===================================
-    
-    return {};
+    Shape result;
+    result.reserve(std::max(A.size(), B.size()));
+
+    // 从尾部开始遍历，确保对齐最后一维
+    auto itA = A.rbegin();
+    auto itB = B.rbegin();
+
+    while(itA != A.rend() || itB!=B.rend()){
+         // 缺失的维度视为 1
+        ShapeElem dimA = (itA != A.rend()) ? *itA++ : 1;
+        ShapeElem dimB = (itB != B.rend()) ? *itB++ : 1;
+        // 对应维度必须相等，或者其中一个维度为 1。
+        IT_ASSERT(dimA == dimB || dimA == 1 || dimB == 1,
+                  "Shapes cannot be broadcast");
+         // 如果 A 的维度为 1，则扩展到 B；否则保留 A 的维度。
+        result.push_back(dimA == 1 ? dimB : dimA);
+
+    }
+    // 上面是从尾向头压入的，需要反转
+    std::reverse(result.begin(), result.end());
+    return result;
 }
 
 int get_real_axis(const int &axis, const int &rank) {
