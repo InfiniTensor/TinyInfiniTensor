@@ -18,6 +18,18 @@ optional<vector<Shape>> ConcatObj::inferShape(const TensorVec &inputs) {
     // REF: https://onnx.ai/onnx/operators/onnx__Concat.html#concat-13
     // =================================== 作业 ===================================
 
+    dims[dim] = 0; // 初始化为 0，以便累加
+    for(const auto &input:inputs){
+        const Shape inputDims=input->getDims();
+        IT_ASSERT(inputDims.size()==rank,"Concat inputs must have the same rank");
+        for (size_t axis=0;axis<rank;++axis){
+            if(axis != static_cast<size_t>(dim)){
+                IT_ASSERT(inputDims[axis]==dims[axis],"Concat input shapes must match outside the concat axis");
+            }
+        }
+    dims[dim] += inputDims[dim]; // 累加 concat 维度的大小
+    }
+
     return {{dims}};
 }
 

@@ -19,7 +19,7 @@ Shape infer_broadcast(const Shape &A, const Shape &B) {
     auto itB = B.rbegin();
 
     while(itA != A.rend() || itB!=B.rend()){
-         // 缺失的维度视为 1
+        // 缺失的维度视为 1
         ShapeElem dimA = (itA != A.rend()) ? *itA++ : 1;
         ShapeElem dimB = (itB != B.rend()) ? *itB++ : 1;
         // 对应维度必须相等，或者其中一个维度为 1。

@@ -68,7 +68,8 @@ namespace infini
         // REF_FILE: src/core/operator.cc
         // REF: https://onnx.ai/onnx/operators/onnx__Cast.html#cast-21
         // =================================== 作业 ===================================
-        return {};
+
+        return vector<DataType>(numOutputs(), getOutputDataType());
     }
 
     optional<vector<Shape>> CastObj::inferShape(const TensorVec &inputs)
@@ -77,7 +78,8 @@ namespace infini
         // TODO：返回经过 cast 操作后的 shape
         // REF: https://onnx.ai/onnx/operators/onnx__Cast.html#cast-21
         // =================================== 作业 ===================================
-        return std::nullopt;
+        const auto A = inputs[0];
+        return {{A->getDims()}};
     }
 
     std::string CastObj::toString() const
@@ -89,6 +91,7 @@ namespace infini
         return os.str();
     }
 
+    // 根据 castType 返回输出 tensor 的数据类型
     DataType CastObj::getOutputDataType() const
     {
         switch (castType)
