@@ -148,10 +148,41 @@ namespace infini
         // topological sorting first
         IT_ASSERT(topo_sort() == true);
 
-        // =================================== 作业 ===================================
-        // TODO：利用 allocator 给计算图分配内存
-        // HINT: 获取分配好的内存指针后，可以调用 tensor 的 setDataBlob 函数给 tensor 绑定内存
-        // =================================== 作业 ===================================
+        std::unordered_map<TensorObj *, size_t> offsets;
+        std::unordered_map<TensorObj *, size_t> remainingUses;
+        for (const auto &tensor : tensors)
+            remainingUses.emplace(tensor.get(), tensor->getTargets().size());
+
+        auto allocateTensor = [&](const Tensor &tensor)
+        {
+            if (offsets.find(tensor.get()) == offsets.end())
+                offsets.emplace(tensor.get(), allocator.alloc(tensor->getBytes()));
+        };
+
+        for (const auto &op : ops)
+        {
+            for (const auto &input : op->getInputs())
+                allocateTensor(input);
+            for (const auto &output : op->getOutputs())
+                allocateTensor(output);
+
+            for (const auto &input : op->getInputs())
+            {
+                auto &uses = remainingUses.at(input.get());
+                IT_ASSERT(uses > 0);
+                if (--uses == 0)
+                    allocator.free(offsets.at(input.get()), input->getBytes());
+            }
+        }
+
+        auto *base = static_cast<uint8_t *>(allocator.getPtr());
+        for (const auto &tensor : tensors)
+        {
+            auto it = offsets.find(tensor.get());
+            IT_ASSERT(it != offsets.end());
+            tensor->setDataBlob(
+                make_ref<BlobObj>(runtime, static_cast<void *>(base + it->second)));
+        }
 
         allocator.info();
     }

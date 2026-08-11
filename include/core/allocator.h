@@ -23,10 +23,9 @@ namespace infini {
     // pointer to the memory actually allocated
     void *ptr;
 
-    // =================================== 作业 ===================================
-    // TODO：可能需要设计一个数据结构来存储free block，以便于管理和合并
-    // HINT: 可以使用一个 map 来存储 free block，key 为 block 的起始/结尾地址，value 为 block 的大小
-    // =================================== 作业 ===================================
+    // Free blocks keyed by their starting offset. Keeping the map ordered makes
+    // adjacent-block coalescing deterministic.
+    std::map<size_t, size_t> freeBlocks;
 
   public:
     Allocator(Runtime runtime);
