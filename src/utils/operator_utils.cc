@@ -10,7 +10,18 @@ Shape infer_broadcast(const Shape &A, const Shape &B) {
     // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
     // =================================== 作业 ===================================
     
-    return {};
+    auto rankA = A.size();
+    auto rankB = B.size();
+    auto rank = std::max(rankA, rankB);
+    Shape result(rank);
+    for (size_t i = 0; i < rank; ++i) {
+        auto dimA = (i < rank - rankA) ? 1 : A[i - (rank - rankA)];
+        auto dimB = (i < rank - rankB) ? 1 : B[i - (rank - rankB)];
+        IT_ASSERT(dimA == dimB || dimA == 1 || dimB == 1,
+                  "Incompatible broadcast shapes");
+        result[i] = std::max(dimA, dimB);
+    }
+    return result;
 }
 
 int get_real_axis(const int &axis, const int &rank) {
