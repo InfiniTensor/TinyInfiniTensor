@@ -9,6 +9,7 @@ namespace infini
         auto rank = input->getRank();
         if (permute.empty())
         {
+            transposePermute.resize(rank);
             for (size_t i = 0; i < rank; ++i)
             {
                 transposePermute[i] = i;
@@ -32,9 +33,16 @@ namespace infini
         // =================================== 作业 ===================================
         // TODO：修改 output_dim，返回正确的 transpose 后的 shape
         // REF: https://onnx.ai/onnx/operators/onnx__Transpose.html#transpose-21
-        // =================================== 作业 ===================================
-
-        return std::nullopt;
+        IT_ASSERT(static_cast<int>(transposePermute.size()) == rank);
+        vector<bool> seen(rank, false);
+        for (int i = 0; i < rank; ++i)
+        {
+            const int axis = transposePermute[i];
+            IT_ASSERT(axis >= 0 && axis < rank && !seen[axis]);
+            seen[axis] = true;
+            output_dim[i] = input_dim[axis];
+        }
+        return {{output_dim}};
     }
 
     std::string TransposeObj::toString() const
