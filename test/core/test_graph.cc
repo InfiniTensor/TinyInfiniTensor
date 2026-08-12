@@ -3,6 +3,7 @@
 #include "core/runtime.h"
 #include "operators/matmul.h"
 #include "operators/transpose.h"
+#include "operators/unary.h"
 
 #include "test.h"
 
@@ -36,5 +37,62 @@ namespace infini
         EXPECT_EQ(op->getOutputs()[0], o);
         EXPECT_EQ(op->getTransA(), false);
         EXPECT_EQ(op->getTransB(), true);
+    }
+
+    TEST(Graph, DoNotRemoveInverseTransposesWhenIntermediateIsShared)
+    {
+        Runtime runtime = NativeCpuRuntimeObj::getInstance();
+        Graph g = make_ref<GraphObj>(runtime);
+        Tensor input = g->addTensor({2, 3}, DataType::Float32);
+        Tensor middle = g->addTensor({3, 2}, DataType::Float32);
+        Tensor restored = g->addTensor({2, 3}, DataType::Float32);
+        Tensor sharedOutput = g->addTensor({3, 2}, DataType::Float32);
+        Tensor restoredOutput = g->addTensor({2, 3}, DataType::Float32);
+
+        auto first = g->addOpWithOutputs<TransposeObj>(input, middle,
+                                                        Shape{1, 0});
+        auto second = g->addOpWithOutputs<TransposeObj>(middle, restored,
+                                                         Shape{1, 0});
+        g->addOpWithOutputs<ClipObj>(middle, sharedOutput, std::nullopt,
+                                     std::nullopt);
+        g->addOpWithOutputs<ClipObj>(restored, restoredOutput, std::nullopt,
+                                     std::nullopt);
+
+        g->optimize();
+
+        EXPECT_EQ(g->getOperators().size(), 4);
+        EXPECT_EQ(g->getTensors().size(), 5);
+        EXPECT_EQ(middle->getSource(), first);
+        EXPECT_EQ(restored->getSource(), second);
+        EXPECT_EQ(middle->getTargets().size(), 2);
+        EXPECT_TRUE(g->checkValid());
+    }
+
+    TEST(Graph, DoNotFoldTransposeIntoMatmulWhenOutputIsShared)
+    {
+        Runtime runtime = NativeCpuRuntimeObj::getInstance();
+        Graph g = make_ref<GraphObj>(runtime);
+        Tensor input = g->addTensor({2, 3}, DataType::Float32);
+        Tensor transposed = g->addTensor({3, 2}, DataType::Float32);
+        Tensor rhs = g->addTensor({2, 4}, DataType::Float32);
+        Tensor matmulOutput = g->addTensor({3, 4}, DataType::Float32);
+        Tensor sharedOutput = g->addTensor({3, 2}, DataType::Float32);
+
+        auto transpose = g->addOpWithOutputs<TransposeObj>(input, transposed,
+                                                            Shape{1, 0});
+        auto matmul = g->addOpWithOutputs<MatmulObj>(transposed, rhs,
+                                                     matmulOutput);
+        g->addOpWithOutputs<ClipObj>(transposed, sharedOutput, std::nullopt,
+                                     std::nullopt);
+
+        g->optimize();
+
+        EXPECT_EQ(g->getOperators().size(), 3);
+        EXPECT_EQ(g->getTensors().size(), 5);
+        EXPECT_EQ(transposed->getSource(), transpose);
+        EXPECT_EQ(transposed->getTargets().size(), 2);
+        EXPECT_EQ(matmul->getInputs(0), transposed);
+        EXPECT_FALSE(matmul->getTransA());
+        EXPECT_TRUE(g->checkValid());
     }
 }

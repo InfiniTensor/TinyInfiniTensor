@@ -1,7 +1,10 @@
 #include "core/graph.h"
+#include "operators/matmul.h"
+#include "operators/transpose.h"
 #include <algorithm>
 #include <numeric>
 #include <queue>
+#include <unordered_set>
 
 namespace infini
 {
@@ -100,12 +103,171 @@ namespace infini
 
     void GraphObj::optimize()
     {
-        // =================================== 作业 ===================================
-        // TODO: 设计一个算法来实现指定的图优化规则
-        // 图优化规则如下：
-        // 1. 去除冗余的算子（例如，两个相邻的算子都是 transpose 算子，且做的是相反的操作，可以将其全部删除）
-        // 2. 合并算子（例如，矩阵乘算子中含有属性transA、transB，如果其输入存在transpose，且对最后两个维度做交换，就可以将transpose融入到矩阵乘算子的属性中去）
-        // =================================== 作业 ===================================
+        // Graph outputs cannot be replaced because callers observe their tensor
+        // objects. Internal tensors may be removed after their users are rewired.
+        std::unordered_set<TensorObj *> graphOutputs;
+        for (const auto &tensor : tensors)
+            if (tensor->getTargets().empty())
+                graphOutputs.insert(tensor.get());
+
+        // Rebuild all bidirectional links after each rewrite. This avoids stale
+        // predecessor/successor edges and also preserves duplicate input uses.
+        const auto rebuildConnections = [this]()
+        {
+            for (const auto &tensor : tensors)
+            {
+                tensor->targets.clear();
+                tensor->source.reset();
+            }
+            for (const auto &op : ops)
+            {
+                op->predecessors.clear();
+                op->successors.clear();
+                for (const auto &output : op->outputs)
+                    output->source = op;
+            }
+            for (const auto &op : ops)
+            {
+                for (const auto &input : op->inputs)
+                {
+                    input->targets.emplace_back(op);
+                    if (auto predecessor = input->source.lock())
+                    {
+                        predecessor->successors.emplace_back(op);
+                        op->predecessors.emplace_back(predecessor);
+                    }
+                }
+            }
+        };
+
+        const auto eraseOperator = [this](const Operator &op)
+        {
+            ops.erase(std::remove(ops.begin(), ops.end(), op), ops.end());
+        };
+        const auto eraseTensor = [this](const Tensor &tensor)
+        {
+            tensors.erase(std::remove(tensors.begin(), tensors.end(), tensor),
+                          tensors.end());
+        };
+        const auto areInverse = [](const vector<int> &first,
+                                   const vector<int> &second)
+        {
+            if (first.size() != second.size())
+                return false;
+            for (size_t i = 0; i < first.size(); ++i)
+            {
+                if (second[i] < 0 ||
+                    second[i] >= static_cast<int>(first.size()) ||
+                    first[second[i]] != static_cast<int>(i))
+                    return false;
+            }
+            return true;
+        };
+        const auto swapsLastTwoAxes = [](const vector<int> &permute)
+        {
+            if (permute.size() < 2)
+                return false;
+            for (size_t i = 0; i + 2 < permute.size(); ++i)
+                if (permute[i] != static_cast<int>(i))
+                    return false;
+            const size_t rank = permute.size();
+            return permute[rank - 2] == static_cast<int>(rank - 1) &&
+                   permute[rank - 1] == static_cast<int>(rank - 2);
+        };
+
+        rebuildConnections();
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+
+            // Rule 1: remove two inverse transposes. The tensor between them
+            // must be exclusively consumed by the second transpose. Otherwise
+            // removing the first transpose would break its other consumers.
+            for (const auto &secondOp : ops)
+            {
+                if (secondOp->getOpType() != OpType::Transpose)
+                    continue;
+
+                const Tensor middle = secondOp->inputs[0];
+                const Operator firstOp = middle->source.lock();
+                if (!firstOp || firstOp->getOpType() != OpType::Transpose)
+                    continue;
+
+                const auto middleTargets = middle->getTargets();
+                if (middleTargets.size() != 1 || middleTargets[0] != secondOp)
+                    continue;
+
+                const auto first = as<TransposeObj>(firstOp);
+                const auto second = as<TransposeObj>(secondOp);
+                if (!areInverse(first->getPermute(), second->getPermute()))
+                    continue;
+
+                const Tensor result = secondOp->outputs[0];
+                if (graphOutputs.count(result.get()) != 0)
+                    continue;
+
+                const Tensor original = firstOp->inputs[0];
+                for (const auto &consumer : result->getTargets())
+                    consumer->replaceInput(result, original);
+
+                eraseOperator(secondOp);
+                eraseOperator(firstOp);
+                eraseTensor(result);
+                eraseTensor(middle);
+                rebuildConnections();
+                sorted = false;
+                changed = true;
+                break;
+            }
+            if (changed)
+                continue;
+
+            // Rule 2: fold a last-two-axis transpose into MatMul. The transpose
+            // output must be exclusive to this MatMul; a shared tensor must keep
+            // its producer and is deliberately left untouched.
+            for (const auto &op : ops)
+            {
+                if (op->getOpType() != OpType::MatMul)
+                    continue;
+
+                auto matmul = as<MatmulObj>(op);
+                for (size_t inputIndex = 0; inputIndex < op->inputs.size();
+                     ++inputIndex)
+                {
+                    const Tensor transposed = op->inputs[inputIndex];
+                    const Operator transposeOp = transposed->source.lock();
+                    if (!transposeOp ||
+                        transposeOp->getOpType() != OpType::Transpose)
+                        continue;
+
+                    const auto targets = transposed->getTargets();
+                    if (targets.size() != 1 || targets[0] != op)
+                        continue;
+
+                    auto transpose = as<TransposeObj>(transposeOp);
+                    if (!swapsLastTwoAxes(transpose->getPermute()))
+                        continue;
+
+                    op->inputs[inputIndex] = transposeOp->inputs[0];
+                    if (inputIndex == 0)
+                        matmul->setTransA(!matmul->getTransA());
+                    else
+                        matmul->setTransB(!matmul->getTransB());
+
+                    eraseOperator(transposeOp);
+                    eraseTensor(transposed);
+                    rebuildConnections();
+                    sorted = false;
+                    changed = true;
+                    break;
+                }
+                if (changed)
+                    break;
+            }
+        }
+
+        IT_ASSERT(checkValid());
     }
 
     Tensor GraphObj::getTensor(int fuid) const
@@ -145,14 +307,47 @@ namespace infini
 
     void GraphObj::dataMalloc()
     {
-        // topological sorting first
         IT_ASSERT(topo_sort() == true);
 
-        // =================================== 作业 ===================================
-        // TODO：利用 allocator 给计算图分配内存
-        // HINT: 获取分配好的内存指针后，可以调用 tensor 的 setDataBlob 函数给 tensor 绑定内存
-        // =================================== 作业 ===================================
+        std::map<Tensor, size_t> offsets;
+        std::map<Tensor, size_t> remainingUses;
+        for (const auto &tensor : tensors)
+            remainingUses[tensor] = tensor->getTargets().size();
 
+        const auto allocateTensor = [this, &offsets](const Tensor &tensor)
+        {
+            if (offsets.find(tensor) == offsets.end())
+                offsets[tensor] = allocator.alloc(tensor->getBytes());
+        };
+
+        // Graph inputs are live before execution starts.
+        for (const auto &tensor : tensors)
+            if (!tensor->getSource())
+                allocateTensor(tensor);
+
+        // Allocate outputs before releasing the current inputs: kernels cannot
+        // overwrite an input while they are still producing the output.
+        for (const auto &op : ops)
+        {
+            for (const auto &output : op->getOutputs())
+                allocateTensor(output);
+
+            for (const auto &input : op->getInputs())
+            {
+                auto &uses = remainingUses[input];
+                IT_ASSERT(uses > 0);
+                --uses;
+                if (uses == 0)
+                    allocator.free(offsets.at(input), input->getBytes());
+            }
+        }
+
+        void *base = allocator.getPtr();
+        for (const auto &tensor : tensors)
+        {
+            auto *data = static_cast<uint8_t *>(base) + offsets.at(tensor);
+            tensor->setDataBlob(make_ref<BlobObj>(runtime, data));
+        }
         allocator.info();
     }
 

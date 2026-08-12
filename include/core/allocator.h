@@ -18,15 +18,18 @@ namespace infini {
 
     size_t peak;
 
+    // End of the currently occupied address range. Unlike peak, this may move
+    // backwards when the last block is released.
+    size_t currentEnd;
+
     size_t alignment;
 
     // pointer to the memory actually allocated
     void *ptr;
 
-    // =================================== 作业 ===================================
-    // TODO：可能需要设计一个数据结构来存储free block，以便于管理和合并
-    // HINT: 可以使用一个 map 来存储 free block，key 为 block 的起始/结尾地址，value 为 block 的大小
-    // =================================== 作业 ===================================
+    // Free blocks indexed by their starting offsets. Keeping the map ordered
+    // makes it possible to coalesce adjacent blocks during free().
+    std::map<size_t, size_t> freeBlocks;
 
   public:
     Allocator(Runtime runtime);
