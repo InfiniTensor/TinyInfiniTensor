@@ -11,13 +11,24 @@ ConcatObj::ConcatObj(GraphObj *graph, TensorVec inputs, Tensor output, int _dim)
 
 optional<vector<Shape>> ConcatObj::inferShape(const TensorVec &inputs) {
     Shape dims = inputs[0]->getDims();
-    auto rank = inputs[0]->getRank();
+    int rank = inputs[0]->getRank();
 
     // =================================== 作业 ===================================
     // TODO：修改 dims，返回正确的 concat 后的 shape
     // REF: https://onnx.ai/onnx/operators/onnx__Concat.html#concat-13
     // =================================== 作业 ===================================
-
+    // 在 dim 维度上把所有输入累加，其余维度保持一致
+    for (size_t i = 1; i < inputs.size(); ++i) {
+        auto inputDims = inputs[i]->getDims();
+        IT_ASSERT(inputDims.size() == dims.size());
+        for (int d = 0; d < rank; ++d) {
+            if (d == dim) {
+                dims[d] += inputDims[d];
+            } else {
+                IT_ASSERT(dims[d] == inputDims[d]);
+            }
+        }
+    }
     return {{dims}};
 }
 
