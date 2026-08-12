@@ -71,4 +71,26 @@ namespace infini
         EXPECT_EQ(ptr1, ptr2);
     }
 
+    TEST(Allocator, graphDataMallocReusesExpiredTensorSafely)
+    {
+        Runtime runtime = NativeCpuRuntimeObj::getInstance();
+        Graph g = make_ref<GraphObj>(runtime);
+        Tensor input = g->addTensor({1, 2, 2, 3}, DataType::Float32);
+        auto first = g->addOp<ReluObj>(input, nullptr);
+        auto second = g->addOp<ReluObj>(first->getOutput(), nullptr);
+
+        g->dataMalloc();
+
+        auto *inputPtr = input->getRawDataPtr<uint8_t *>();
+        auto *middlePtr = first->getOutput()->getRawDataPtr<uint8_t *>();
+        auto *outputPtr = second->getOutput()->getRawDataPtr<uint8_t *>();
+        EXPECT_EQ(inputPtr, outputPtr);
+        EXPECT_NE(inputPtr, middlePtr);
+
+        input->setData(IncrementalGenerator());
+        runtime->run(g);
+        EXPECT_TRUE(second->getOutput()->equalData(
+            vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
+    }
+
 } // namespace infini

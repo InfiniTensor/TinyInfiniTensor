@@ -29,7 +29,11 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_EXTENSIONS OFF) # -std=gnu++11 when on, -std=c++11 when off
-add_compile_options(-Wno-error=unused-variable)
+if(MSVC)
+  add_compile_options(/W4 /utf-8 /Zc:preprocessor)
+else()
+  add_compile_options(-Wno-error=unused-variable)
+endif()
 
 find_package(
   Python
@@ -58,9 +62,14 @@ if(BUILD_TEST)
   include_directories(3rd-party/googletest/googletest/include)
 endif()
 
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=pointer-arith")
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -UNDEBUG") # Enable assertion
-set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -UNDEBUG") # Enable assertion
+if(MSVC)
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /UNDEBUG") # Enable assertion
+  set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} /UNDEBUG") # Enable assertion
+else()
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=pointer-arith")
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -UNDEBUG") # Enable assertion
+  set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -UNDEBUG") # Enable assertion
+endif()
 
 
 # Source files
@@ -72,7 +81,13 @@ if(USE_INTELCPU)
 endif()
 
 # Libraries
-add_library(InfiniTensor SHARED ${SRC})
+if(WIN32)
+  # The starter headers do not define DLL import/export annotations for static
+  # data members such as DataType::Float32, so use a static test library.
+  add_library(InfiniTensor STATIC ${SRC})
+else()
+  add_library(InfiniTensor SHARED ${SRC})
+endif()
 
 function(build_test files)
   # Non-recursive glob for skip failed tests
@@ -81,6 +96,12 @@ function(build_test files)
     get_filename_component(testname ${testsourcefile} NAME_WE)
     add_executable(${testname} ${testsourcefile})
     target_link_libraries(${testname} InfiniTensor GTest::gtest_main)
+    if(MSVC)
+      # Kernel registration is performed by static initializers in otherwise
+      # unreferenced translation units, so retain every object from the library.
+      target_link_options(${testname} PRIVATE
+                          "/WHOLEARCHIVE:$<TARGET_FILE:InfiniTensor>")
+    endif()
     add_test(NAME ${testname} COMMAND ${testname})
   endforeach(testsourcefile ${TEST_SOURCES})
 endfunction()
