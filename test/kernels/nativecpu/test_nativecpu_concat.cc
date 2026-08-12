@@ -19,8 +19,6 @@ TEST(Concat, NativeCpu) {
     t2->setData(OneGenerator());
     t3->setData(OneGenerator());
     runtime->run(g);
-    //std::cout<<" --------------###--------------- concat output\n";
-    op->getOutput()->printData();
     EXPECT_TRUE(op->getOutput()->equalData(
         vector<float>{0, 1, 2, 1, 1, 1, 3, 4,  5,  1, 1, 1,
                       6, 7, 8, 1, 1, 1, 9, 10, 11, 1, 1, 1}));

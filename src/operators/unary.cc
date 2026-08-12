@@ -41,7 +41,6 @@ namespace infini
         // =================================== 作业 ===================================
         const auto A = inputs[0];
         return {{A->getDims()}};
-        //return std::nullopt;
     }
 
     std::string ClipObj::toString() const
@@ -72,7 +71,6 @@ namespace infini
         int num = inputs.size();
         std::vector<DataType> res(num, outputType);
         return res;
-        //return {};
     }
 
     optional<vector<Shape>> CastObj::inferShape(const TensorVec &inputs)
@@ -83,7 +81,6 @@ namespace infini
         // =================================== 作业 ===================================
         const auto A = inputs[0];
         return {{A->getDims()}};
-        //return std::nullopt;
     }
 
     std::string CastObj::toString() const

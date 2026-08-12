@@ -9,7 +9,6 @@
 
 namespace infini
 {
-
     void GraphObj::addOperatorAndConnect(const Operator &op)
     {
         sorted = false;
@@ -145,102 +144,85 @@ namespace infini
         }
     }
 
-    void GraphObj::optimize()
-    {
+void GraphObj::optimize()
+{
         // =================================== 作业 ===================================
         // TODO: 设计一个算法来实现指定的图优化规则
         // 图优化规则如下：
         // 1. 去除冗余的算子（例如，两个相邻的算子都是 transpose 算子，且做的是相反的操作，可以将其全部删除）
         // 2. 合并算子（例如，矩阵乘算子中含有属性transA、transB，如果其输入存在transpose，且对最后两个维度做交换，就可以将transpose融入到矩阵乘算子的属性中去）
         // =================================== 作业 ===================================
-        std::unordered_set<OperatorObj *> toDelete;
-        std::shared_ptr<OperatorObj> emptyPtr;
-
+    std::unordered_set<OperatorObj *> toDelete;    //待删除的算子
+    std::shared_ptr<OperatorObj> emptyPtr;         //有的情况下重构计算图时需要
+    bool modified = true;
+    while(modified){
+        modified = false;    
         for(auto &op: ops){
-            if(toDelete.find(op.get()) != toDelete.end()){
+            if(toDelete.find(op.get()) != toDelete.end()){  //如果遍历到之前发现的待删除算子，略过
                 continue;
             }
-        	OpType opType = op->getOpType();
-            //std::cout<<".....................  .....................OP start................  ...................\n";
-            //op->print();
-            //std::cout<<"......................  ....................Op end.................  ....................\n";
-        	if(opType == OpType::Concat){            //case1:Concat
-        		if(op->numInputs() == 1){
-                    toDelete.insert(op.get());
-                    for(auto &succ: op->getSuccessors()){
-                        reconstruct(op, emptyPtr, succ);
-                    }
-        		}
-        	}
-        	else if(opType == OpType::Transpose){    //case2:Transpose
-        	    TransposeObj* transOp = dynamic_cast<TransposeObj*>(op.get());
-                //std::cout<<"......2....OP is Transpose........"<<std::endl;
-        		Tensor input = op->getInputs(0);
-        		for(auto &succ: op->getSuccessors()){
-        			if(succ->getOpType() == OpType::Transpose){  //case2.1:Transpose-->Transpose
-        				TransposeObj* transSucc = dynamic_cast<TransposeObj*>(succ.get());
-        				//std::cout<<".......2.1...successor is Transpose op.......\n";
-        				//transSucc->print();
-        				bool cancelOut = false;
-        				if(transOp && transSucc){
-        				    cancelOut = transposeOpsCancel(transOp->getPermute(), transSucc->getPermute());
-        				}
-        				//std::cout<<"......2.1...successor is Transpose :they cancel? "<<cancelOut<<std::endl;
-        				if(cancelOut){
+            OpType opType = op->getOpType();
+            if(opType == OpType::Transpose){           
+                TransposeObj* transOp = dynamic_cast<TransposeObj*>(op.get());               
+                Tensor input = op->getInputs(0);
+                for(auto &succ: op->getSuccessors()){
+                    if(succ->getOpType() == OpType::Transpose){  //优化情况1 去除冗余transpose算子:当两个相邻算子都是transpose且相反操作
+                        TransposeObj* transSucc = dynamic_cast<TransposeObj*>(succ.get());
+                        bool cancelOut = false;                 //判断两个相邻transpose算子是否相反的操作，在transposeOpsCancel函数中进行
+                        if(transOp && transSucc){
+                            cancelOut = transposeOpsCancel(transOp->getPermute(), transSucc->getPermute());
+                        }                       
+                        if(cancelOut){
                             toDelete.insert(succ.get());
                             removeTensor(succ->getOutput());
-        					for(auto &succ_succ: succ->getSuccessors()){
-        					    reconstruct(op, succ, succ_succ);
-        					}
-        					if(op->getSuccessors().size() == 0){
+                            for(auto &succ_succ: succ->getSuccessors()){
+                                reconstruct(op, succ, succ_succ);
+                            }
+                            if(op->getSuccessors().size() == 0){    //如果第1个transpose只有一个后继算子(即第2个transpose),那么可以删除第1个transpose
                                 toDelete.insert(op.get());
+                                //删除第1个transpose时需要进行以下重构
                                 removeTensor(op->getOutput());
                                 if(input) {input->removeTarget(op);}
                                 for(auto &pred: op->getPredecessors())
                                     pred->removeSuccessors(op);
                             }
-        				}
-        			}
-        			else if(succ->getOpType() == OpType::MatMul){  //case2.2:Transpose-->MatMul
-        			    bool ok = transOpCanIntegrateToMatmul(transOp->getPermute());
-        			    //std::cout<<"------2.2---successor is Matmul op, can integrate? "<<ok<<std::endl;
-        			    if(ok){
-        			        MatmulObj* matmulSucc = dynamic_cast<MatmulObj*>(succ.get());
+                            modified = true;
+                        }
+                    }
+                    else if(succ->getOpType() == OpType::MatMul){    //优化情况2 合并transpose与MatMul:当MatMul算子中含有属性transA、transB，且transpose对最后两个维度做交换
+                        bool ok = transOpCanIntegrateToMatmul(transOp->getPermute());  //判断能否合并
+                        if(ok){                                      //即使能够合并，也不一定就能删除transpose，除非transpose只有matMul唯一一个后继结点
+                            MatmulObj* matmulSucc = dynamic_cast<MatmulObj*>(succ.get());
                             if (matmulSucc){
                                 if(succ->getInputs(0)->getGuid() == op->getOutput()->getGuid())
                                     matmulSucc->setTransA(!(matmulSucc->getTransA()));
                                 else
                                     matmulSucc->setTransB(!(matmulSucc->getTransB()));
                             }
-                            reconstruct(op, emptyPtr, succ);
-                            if(op->getSuccessors().size() == 0){
-                                toDelete.insert(op.get());
+                            reconstruct(op, emptyPtr, succ);        //合并transpose与matMul时需要进行重构：将transpose的输入作为matMul的输入    
+                            if(op->getSuccessors().size() == 0){    //如果transpose只有一个后继算子(即matMul)那么可以删除transpose。 size()==0是因为前面一步重构时已删去了两算子间的边
+                                toDelete.insert(op.get());          
                                 removeTensor(op->getOutput());
                                 if(input) {input->removeTarget(op);}
                                 for(auto &pred: op->getPredecessors())
                                     pred->removeSuccessors(op);
                             }
-        			    }
-        			}
-        		}
-        	}
+                            modified = true;
+                        }
+                    }
+                }
+            }
         }
-        //delete redundant operators
-        //std::cout<<" --------ooo--------- before optimize "<<ops.size()<<std::endl;
-        for(int i = 0; i < (int)ops.size();){
-            if(toDelete.find(ops[i].get()) != toDelete.end())
-                ops.erase(ops.begin() + i);
-            else
-                i++;
-        }
-        /*
-        std::cout<<" --------ooo--------- after optimize "<<ops.size()<<std::endl;
-        sorted = false;
-        topo_sort();
-        for(auto &op: ops){
-            op->print();
-        }**/
     }
+    //删除之前遍历计算图时发现的冗余算子
+    for(int i = 0; i < (int)ops.size();){
+        if(toDelete.find(ops[i].get()) != toDelete.end())
+            ops.erase(ops.begin() + i);
+        else
+            i++;
+    }
+    this->sorted = false;
+}
 
     Tensor GraphObj::getTensor(int fuid) const
     {
@@ -286,40 +268,49 @@ namespace infini
         // TODO：利用 allocator 给计算图分配内存
         // HINT: 获取分配好的内存指针后，可以调用 tensor 的 setDataBlob 函数给 tensor 绑定内存
         // =================================== 作业 ===================================
-        std::unordered_map<int, size_t> tensorOffset;
+        std::unordered_map<int, size_t> tensorOffset;  //tensor在内存中的偏移量。 tensor id作为key,偏移量作为value
+        std::unordered_map<int, int> tensorRefNum;    //tensor被引用次数，即被多少个算子使用。tensor id作为key,被引用次数作为value
+        //记录每个张量的被引用次数
         for(auto &tensor: tensors){
-            if(!tensor->getSource())
-                tensorOffset.insert({tensor->getFuid(), allocator.alloc(tensor->getBytes())});
+            tensorRefNum[tensor->getFuid()] = static_cast<int>(tensor->getTargets().size());
         }
-
-        std::unordered_set<int> graphOutputsFuid;
-        for(auto &output: this->getOutputs()){
-            graphOutputsFuid.insert(output->getFuid());
+        //为input分配内存
+        for(auto &g_input : getInputs()){
+            tensorOffset[g_input->getFuid()] = allocator.alloc(g_input->getBytes());  //if(!tensor->getSource())
         }
+        //遍历算子
         for(auto &op: ops){
             for(auto &output: op->getOutputs()){
-                tensorOffset.insert({output->getFuid(), allocator.alloc(output->getBytes())});
+                int id = output->getFuid();
+                if(tensorOffset.find(id) == tensorOffset.end())   //确保不会重复分配
+                    tensorOffset[id] = allocator.alloc(output->getBytes());
             }
-            for(auto input: op->getInputs()){
-                if(input->getTargets().size() == 0){
-                    int fuid = input->getFuid();
-                    if(graphOutputsFuid.find(fuid) == graphOutputsFuid.end()){
-                        allocator.free(tensorOffset[fuid], input->getBytes());
+            for(auto &input: op->getInputs()){
+                int id = input->getFuid();
+                if(tensorRefNum.find(id) != tensorRefNum.end()){
+                    tensorRefNum[id]--;
+                    if(tensorRefNum[id] == 0){              //如果一个张量不再被使用((被引用次数是0)，可以释放其内存
+                        auto it = tensorOffset.find(id);    //释放前找到它在内存中的地址（偏移量）
+                        if(it != tensorOffset.end()){
+                            allocator.free(tensorOffset[id], input->getBytes());
+                            //tensorOffset.erase(it);
+                        }
+                        tensorRefNum.erase(id);
                     }
                 }
             }
         }
-        void *pointer = allocator.getPtr();
+        void *memPtr = allocator.getPtr();
         for(auto &tensor: tensors){
-            int fuid = tensor->getFuid();
-            if(tensorOffset.count(fuid)){
-                size_t offset = tensorOffset[fuid];
-                auto blob = make_ref<BlobObj>(runtime, pointer + offset);
-                tensor->setDataBlob(blob);
-            }
+            auto it = tensorOffset.find(tensor->getFuid());
+            IT_ASSERT(it != tensorOffset.end());
+            void *tensorPtr = static_cast<void *>(static_cast<char *>(memPtr) + it->second);
+            tensor->setDataBlob(make_ref<BlobObj>(runtime, tensorPtr));
         }
+
         allocator.info();
     }
+
 
     Tensor GraphObj::addTensor(Shape dim, DataType dtype)
     {

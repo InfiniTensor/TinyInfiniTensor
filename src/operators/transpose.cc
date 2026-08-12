@@ -38,8 +38,6 @@ namespace infini
         }
         std::vector<Shape> res {output_dim};
         return res;
-
-        //return std::nullopt;
     }
 
     std::string TransposeObj::toString() const

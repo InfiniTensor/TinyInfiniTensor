@@ -32,32 +32,31 @@ namespace infini
         // =================================== 作业 ===================================
         // TODO: 设计一个算法来分配内存，返回起始地址偏移量
         // =================================== 作业 ===================================
-        //std::cout<<" ******************* map size "<<freeByStart.size()<<std::endl;
         used += size;
-        if(freeByStart.empty()){
-            peak += size;
+        if(used > peak)
+            peak = used;
+
+        if(freeBlocksMap.empty()){
             return peak - size;
         }
 
-        bool freeBlkOk = false;  //is there a free block large enough to alloc?
-        auto it = freeByStart.begin();
-        for(; it != freeByStart.end(); it++){
+        bool freeBlkOk = false;  //是否存在足够大（>= size）的空闲内存块
+        auto it = freeBlocksMap.begin();
+        for(; it != freeBlocksMap.end(); it++){
             if(it->second >= size){
                 freeBlkOk = true;
                 if(it->second > size)
-                    freeByStart.insert({it->first + size, it->second - size});
+                     freeBlocksMap.insert({it->first + size, it->second - size});
                 break;
             }
         }
-
         if(!freeBlkOk){
             it--;
-            size_t moreMem = size - it->second;
-            peak += moreMem;
+            size_t moreMemory = size - it->second;
+            peak += moreMemory;
         }
-        freeByStart.erase(it);
+        freeBlocksMap.erase(it);
         return it->first;
-
     }
 
     void Allocator::free(size_t addr, size_t size)
@@ -68,30 +67,30 @@ namespace infini
         // =================================== 作业 ===================================
         // TODO: 设计一个算法来回收内存
         // =================================== 作业 ===================================
-                auto it = freeByStart.begin();
-                int flag = 0;
-                for(; it != freeByStart.end(); it++){
-                    if(it->first + it->second == addr){
-                        flag = -1;
-                        break;
-                    }
-                    else if(it->first == addr + size){
-                        flag = 1;
-                        break;
-                    }
-                }
-                if(flag == -1){
-                    freeByStart.insert({it->first, it->second + size});
-                    freeByStart.erase(it);
-                }
-                else if(flag == 0){
-                    freeByStart.insert({addr, size});
-                }
-                else if(flag == 1){
-                    freeByStart.insert({addr, size + it->second});
-                    freeByStart.erase(it);
-                }
-                used -= size;
+        auto it = freeBlocksMap.begin();
+        int flag = 0;
+        for(; it != freeBlocksMap.end(); it++){   //遍历空闲内存块，检查是否能与待回收内存合并成一个大内存块
+            if(it->first + it->second == addr){	  //可以与待回收内存合并，该空闲块在前，待回收内存在后
+                flag = -1;
+                break;
+            }
+            else if(it->first == addr + size){	 //可以与待回收内存合并，待回收内存在前，该空闲块在后，
+                flag = 1;
+                break;
+            }
+        }
+        if(flag == -1){
+            freeBlocksMap.insert({it->first, it->second + size}); //因为可以合并，插入合并后的大内存块，删去原来内存块
+            freeBlocksMap.erase(it);
+        }
+        else if(flag == 0){					//标记为0，说明以上遍历时没有找到能合并的空闲块
+            freeBlocksMap.insert({addr, size});
+        }
+        else if(flag == 1){
+            freeBlocksMap.insert({addr, size + it->second});
+            freeBlocksMap.erase(it);
+        }
+        used -= size;
     }
 
     void *Allocator::getPtr()
