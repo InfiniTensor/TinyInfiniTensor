@@ -27,7 +27,27 @@ namespace infini
         // TODO：返回经过 matmul 操作后的 shape
         // REF: https://github.com/onnx/onnx/blob/main/docs/Operators.md#gemm
         // =================================== 作业 ===================================
-        return std::nullopt;
+        const auto A = inputs[0];
+        auto a_dim = A->getDims();
+        const auto B = inputs[1];
+        auto b_dim = B->getDims();
+        int size = a_dim.size();
+        Shape res = a_dim;
+        //multi-dimensional broadcasting except for the last two dimensions
+        for(int i = 0; i < size - 2; i++){
+            if(a_dim[i] < b_dim[i])
+                res[i] = b_dim[i];
+        }
+
+        if(transA)
+            res[size - 2] = a_dim[size - 1];
+        if(transB)
+            res[size - 1] = b_dim[size - 2];
+        else
+            res[size - 1] = b_dim[size - 1];
+
+        std::vector<Shape> vec {res};
+        return vec;
     }
 
 } // namespace infini

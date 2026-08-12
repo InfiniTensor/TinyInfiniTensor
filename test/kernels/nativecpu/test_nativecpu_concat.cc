@@ -18,7 +18,6 @@ TEST(Concat, NativeCpu) {
     t1->setData(IncrementalGenerator());
     t2->setData(OneGenerator());
     t3->setData(OneGenerator());
-
     runtime->run(g);
     EXPECT_TRUE(op->getOutput()->equalData(
         vector<float>{0, 1, 2, 1, 1, 1, 3, 4,  5,  1, 1, 1,

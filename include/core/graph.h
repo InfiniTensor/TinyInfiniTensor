@@ -50,6 +50,7 @@ namespace infini
          * so the topological sorting fails.
          */
         bool topo_sort();
+        void reconstruct(Operator &op1, Operator &op2, Operator &op3);
 
         void optimize();
 
