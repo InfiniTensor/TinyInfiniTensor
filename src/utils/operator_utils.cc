@@ -1,5 +1,6 @@
 #include "utils/operator_utils.h"
 #include "core/runtime.h"
+#include <algorithm>
 
 namespace infini {
 
@@ -9,8 +10,21 @@ Shape infer_broadcast(const Shape &A, const Shape &B) {
     // TODO：对 A 和 B 进行双向广播，返回广播后的形状。
     // REF: https://github.com/onnx/onnx/blob/main/docs/Broadcasting.md
     // =================================== 作业 ===================================
-    
-    return {};
+    // ONNX 双向广播规则：从最后一个维度向前对齐，
+    // 每个维度要么相等，要么其中一个为 1（或不存在，视为 1），否则报错
+    Shape result;
+    size_t rankA = A.size(), rankB = B.size();
+    size_t maxRank = std::max(rankA, rankB);
+    result.reserve(maxRank);
+    for (size_t i = 0; i < maxRank; ++i) {
+        int dimA = (i < rankA) ? A[rankA - 1 - i] : 1;
+        int dimB = (i < rankB) ? B[rankB - 1 - i] : 1;
+        IT_ASSERT(dimA == dimB || dimA == 1 || dimB == 1,
+                  "Broadcast failed: dimensions do not match");
+        result.emplace_back(std::max(dimA, dimB));
+    }
+    std::reverse(result.begin(), result.end());
+    return result;
 }
 
 int get_real_axis(const int &axis, const int &rank) {

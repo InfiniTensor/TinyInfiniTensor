@@ -1,4 +1,6 @@
 #include "core/allocator.h"
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace infini
@@ -32,8 +34,29 @@ namespace infini
         // =================================== 作业 ===================================
         // TODO: 设计一个算法来分配内存，返回起始地址偏移量
         // =================================== 作业 ===================================
-
-        return 0;
+        // first-fit：从空闲块表中找到第一个大小足够的块
+        for (auto it = freeBlocks.begin(); it != freeBlocks.end(); ++it)
+        {
+            if (it->second >= size)
+            {
+                size_t addr = it->first;
+                size_t remaining = it->second - size;
+                freeBlocks.erase(it);
+                // 块被分割后，剩余部分仍是一个空闲块
+                if (remaining > 0)
+                {
+                    freeBlocks.emplace(addr + size, remaining);
+                }
+                used += size;
+                peak = std::max(peak, used);
+                return addr;
+            }
+        }
+        // 空闲块表中没有合适的块，从堆顶分配
+        size_t addr = used;
+        used += size;
+        peak = std::max(peak, used);
+        return addr;
     }
 
     void Allocator::free(size_t addr, size_t size)
@@ -44,6 +67,29 @@ namespace infini
         // =================================== 作业 ===================================
         // TODO: 设计一个算法来回收内存
         // =================================== 作业 ===================================
+        // 将释放的块插入空闲块表，并与相邻空闲块合并
+        // 1) 合并前驱：前一块的结尾 == 当前块开头
+        auto it = freeBlocks.lower_bound(addr);
+        if (it != freeBlocks.begin())
+        {
+            auto prev = std::prev(it);
+            if (prev->first + prev->second == addr)
+            {
+                addr = prev->first;
+                size += prev->second;
+                freeBlocks.erase(prev);
+            }
+        }
+        // 2) 合并后继：当前块的结尾 == 后一块的开头
+        it = freeBlocks.lower_bound(addr);
+        if (it != freeBlocks.end() && addr + size == it->first)
+        {
+            size += it->second;
+            freeBlocks.erase(it);
+        }
+        // 3) 插入合并后的空闲块
+        freeBlocks.emplace(addr, size);
+        used -= size;
     }
 
     void *Allocator::getPtr()
