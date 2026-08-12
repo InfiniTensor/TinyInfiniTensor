@@ -1,4 +1,6 @@
 #include "core/graph.h"
+#include "operators/matmul.h"
+#include "operators/transpose.h"
 #include <algorithm>
 #include <numeric>
 #include <queue>
@@ -100,12 +102,96 @@ namespace infini
 
     void GraphObj::optimize()
     {
-        // =================================== 作业 ===================================
-        // TODO: 设计一个算法来实现指定的图优化规则
-        // 图优化规则如下：
-        // 1. 去除冗余的算子（例如，两个相邻的算子都是 transpose 算子，且做的是相反的操作，可以将其全部删除）
-        // 2. 合并算子（例如，矩阵乘算子中含有属性transA、transB，如果其输入存在transpose，且对最后两个维度做交换，就可以将transpose融入到矩阵乘算子的属性中去）
-        // =================================== 作业 ===================================
+        auto inversePermutations = [](const vector<int> &a,
+                                      const vector<int> &b) {
+            if (a.size() != b.size())
+                return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (a[b[i]] != static_cast<int>(i))
+                    return false;
+            return true;
+        };
+        auto swapsLastTwo = [](const vector<int> &perm) {
+            if (perm.size() < 2)
+                return false;
+            for (size_t i = 0; i + 2 < perm.size(); ++i)
+                if (perm[i] != static_cast<int>(i))
+                    return false;
+            return perm[perm.size() - 2] == static_cast<int>(perm.size() - 1) &&
+                   perm[perm.size() - 1] == static_cast<int>(perm.size() - 2);
+        };
+
+        bool changed;
+        do {
+            changed = false;
+            // Cancel adjacent inverse transposes when the intermediate value has
+            // no other consumer.
+            for (auto second : ops) {
+                auto t2 = as<TransposeObj>(second);
+                if (!t2)
+                    continue;
+                auto middle = t2->getInputs(0);
+                auto first = as<TransposeObj>(middle->getSource());
+                if (!first || middle->getTargets().size() != 1 ||
+                    !inversePermutations(first->getPermute(), t2->getPermute()))
+                    continue;
+                auto original = first->getInputs(0);
+                auto result = t2->getOutput();
+                for (auto consumer : result->getTargets())
+                    consumer->replaceInput(result, original);
+                removeOperator(first);
+                removeOperator(second);
+                removeTensor(middle);
+                removeTensor(result);
+                changed = true;
+                break;
+            }
+        } while (changed);
+
+        // Fold a final-two-axis transpose into either matmul input. Only fold a
+        // single-consumer tensor, so the rewrite cannot affect another branch.
+        for (auto op : ops) {
+            auto matmul = as<MatmulObj>(op);
+            if (!matmul)
+                continue;
+            for (size_t inputIndex = 0; inputIndex < 2; ++inputIndex) {
+                auto transposed = matmul->getInputs(inputIndex);
+                auto transpose = as<TransposeObj>(transposed->getSource());
+                if (!transpose || transposed->getTargets().size() != 1 ||
+                    !swapsLastTwo(transpose->getPermute()))
+                    continue;
+                matmul->replaceInput(transposed, transpose->getInputs(0));
+                if (inputIndex == 0)
+                    matmul->setTransA(!matmul->getTransA());
+                else
+                    matmul->setTransB(!matmul->getTransB());
+                removeOperator(transpose);
+                removeTensor(transposed);
+            }
+        }
+
+        // Rebuild every reverse edge after the rewrites.
+        for (auto &tensor : tensors) {
+            tensor->targets.clear();
+            tensor->source.reset();
+        }
+        for (auto &op : ops) {
+            op->predecessors.clear();
+            op->successors.clear();
+        }
+        for (auto &op : ops) {
+            for (auto &input : op->inputs) {
+                input->addTarget(op);
+                if (auto pred = input->getSource()) {
+                    pred->addSuccessors(op);
+                    op->addPredecessors(pred);
+                }
+            }
+            for (auto &output : op->outputs)
+                output->setSource(op);
+        }
+        sorted = false;
+        IT_ASSERT(checkValid());
     }
 
     Tensor GraphObj::getTensor(int fuid) const
@@ -148,10 +234,31 @@ namespace infini
         // topological sorting first
         IT_ASSERT(topo_sort() == true);
 
-        // =================================== 作业 ===================================
-        // TODO：利用 allocator 给计算图分配内存
-        // HINT: 获取分配好的内存指针后，可以调用 tensor 的 setDataBlob 函数给 tensor 绑定内存
-        // =================================== 作业 ===================================
+        std::unordered_map<TensorObj *, size_t> offsets;
+        std::unordered_map<TensorObj *, size_t> remainingUses;
+        for (auto &tensor : tensors)
+            remainingUses[tensor.get()] = tensor->getTargets().size();
+
+        // Graph inputs are live before the first operator executes.
+        for (auto &tensor : tensors)
+            if (!tensor->getSource())
+                offsets[tensor.get()] = allocator.alloc(tensor->getBytes());
+
+        for (auto &op : ops) {
+            for (auto &output : op->getOutputs())
+                offsets[output.get()] = allocator.alloc(output->getBytes());
+            for (auto &input : op->getInputs()) {
+                auto &uses = remainingUses[input.get()];
+                IT_ASSERT(uses > 0);
+                if (--uses == 0 && !input->getTargets().empty())
+                    allocator.free(offsets.at(input.get()), input->getBytes());
+            }
+        }
+
+        auto *base = static_cast<uint8_t *>(allocator.getPtr());
+        for (auto &tensor : tensors)
+            tensor->setDataBlob(
+                make_ref<BlobObj>(runtime, base + offsets.at(tensor.get())));
 
         allocator.info();
     }
