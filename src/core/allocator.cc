@@ -32,8 +32,23 @@ namespace infini
         // =================================== 作业 ===================================
         // TODO: 设计一个算法来分配内存，返回起始地址偏移量
         // =================================== 作业 ===================================
-
-        return 0;
+        // First-fit: search free blocks for a suitable one
+        for (auto it = freeBlocks.begin(); it != freeBlocks.end(); ++it) {
+            if (it->second >= size) {
+                size_t addr = it->first;
+                size_t remaining = it->second - size;
+                freeBlocks.erase(it);
+                if (remaining > 0) {
+                    freeBlocks[addr + size] = remaining;
+                }
+                return addr;
+            }
+        }
+        // No suitable free block found, allocate at the end
+        size_t addr = used;
+        used += size;
+        peak = std::max(peak, used);
+        return addr;
     }
 
     void Allocator::free(size_t addr, size_t size)
@@ -44,6 +59,43 @@ namespace infini
         // =================================== 作业 ===================================
         // TODO: 设计一个算法来回收内存
         // =================================== 作业 ===================================
+        // If the block is at the end of used memory, shrink used
+        if (addr + size == used) {
+            used = addr;
+            // Remove any trailing free blocks that are now past the new used
+            while (!freeBlocks.empty()) {
+                auto last = std::prev(freeBlocks.end());
+                if (last->first + last->second == addr) {
+                    addr = last->first;
+                    size += last->second;
+                    freeBlocks.erase(last);
+                } else {
+                    break;
+                }
+            }
+            used = addr;
+            return;
+        }
+
+        // Insert into free blocks
+        auto [it, inserted] = freeBlocks.insert({addr, size});
+        IT_ASSERT(inserted);
+
+        // Merge with next block if adjacent
+        auto next = std::next(it);
+        if (next != freeBlocks.end() && addr + size == next->first) {
+            it->second += next->second;
+            freeBlocks.erase(next);
+        }
+
+        // Merge with previous block if adjacent
+        if (it != freeBlocks.begin()) {
+            auto prev = std::prev(it);
+            if (prev->first + prev->second == addr) {
+                prev->second += it->second;
+                freeBlocks.erase(it);
+            }
+        }
     }
 
     void *Allocator::getPtr()
